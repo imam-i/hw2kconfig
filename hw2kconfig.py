@@ -19,6 +19,7 @@
 """
 
 import argparse
+import glob
 import os
 import re
 import subprocess
@@ -51,7 +52,8 @@ def norm(name):
 
 def import_kconfiglib():
     """Возвращает модуль kconfiglib. Если его нет — ставит в собственный venv
-    и перезапускает скрипт интерпретатором из этого venv."""
+    и подключает каталог пакетов этого venv. Скрипт не перезапускается, поэтому
+    работает и при запуске из stdin:  curl ... | python3 - <ключи>"""
     try:
         import kconfiglib
         return kconfiglib
@@ -59,14 +61,15 @@ def import_kconfiglib():
         pass
     cache = os.environ.get("XDG_CACHE_HOME") or os.path.expanduser("~/.cache")
     venv = os.environ.get("HW2K_VENV") or os.path.join(cache, "hw2kconfig", "venv")
-    python = os.path.join(venv, "bin", "python3")
-    if os.path.realpath(sys.prefix) == os.path.realpath(venv):
-        sys.exit(f"kconfiglib не найден даже в {venv} — удалите этот каталог и повторите")
-    if not os.path.exists(python):
+    pattern = os.path.join(venv, "lib", "python*", "site-packages")
+    if not glob.glob(os.path.join(pattern, "kconfiglib.py")):
         log("создаю venv с kconfiglib:", venv)
-        subprocess.check_call([sys.executable, "-m", "venv", venv])
-        subprocess.check_call([python, "-m", "pip", "install", "-q", "kconfiglib"])
-    os.execv(python, [python, os.path.abspath(__file__)] + sys.argv[1:])
+        for command in ([sys.executable, "-m", "venv", venv],
+                        [os.path.join(venv, "bin", "python3"), "-m", "pip", "install", "-q", "kconfiglib"]):
+            subprocess.check_call(command, stdout=sys.stderr)     # stdout нужен для «-o -»
+    sys.path[:0] = glob.glob(pattern)
+    import kconfiglib
+    return kconfiglib
 
 
 K = import_kconfiglib()
